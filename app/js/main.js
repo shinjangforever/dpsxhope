@@ -76,7 +76,7 @@ const hub = {
   world: () => world,
   get store() { return store; },
   get ui() { return ui; },
-  save, forget, toast, openPanel, refresh3D, activeAssistant, keyForm, adoptKey, systemPrompt, markdown, myData, PROVIDERS, SPECIES,
+  save, forget, toast, openPanel, refresh3D, activeAssistant, keyForm, adoptKey, modelBar, systemPrompt, markdown, myData, PROVIDERS, SPECIES,
   saveNow: () => saver.now(),
   reopen: () => openPanel(ui.panel, ui.panelArg ?? true),
   setTitle: (t) => { $('#panel-title').textContent = t; },
@@ -190,7 +190,7 @@ function onboarding() {
     $('#ob-back').style.visibility = step ? 'visible' : 'hidden';
     $('#ob-next').textContent = tr(step === 0 ? 'เริ่มสร้างโลก' : step === steps.length - 1 ? 'เข้าสู่โลกของฉัน ✦' : 'ต่อไป');
     const name = $('#ob-name');
-    if (name) { name.focus(); name.oninput = () => { draft.name = name.value; preview(); }; name.onkeydown = (e) => e.key === 'Enter' && next(); }
+    if (name) { name.focus(); let pv; name.oninput = () => { draft.name = name.value; clearTimeout(pv); pv = setTimeout(() => preview(), 300); }; name.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) next(); }; }
     const imp = $('#ob-import');
     if (imp) imp.onclick = () => importBackup(() => { $('#onboard').hidden = true; ui.obDraw = null; enter(); });
     box.querySelectorAll('[data-lang]').forEach((b) => b.onclick = () => {
@@ -269,16 +269,34 @@ function assistantEditor(el, as, changed, { compact = false } = {}) {
     <label>${tr('ร่าง')}</label><div data-x="species"></div><label>${tr('สี')}</label><div data-x="color"></div>
     <label>${tr('บุคลิก (ผู้ช่วยจะพูดตามนี้)')}</label><input data-k="persona" value="${esc(as.persona)}" placeholder="${tr('เช่น ใจเย็น ชอบมุก พูดสั้น')}">
     <label>${tr('AI ที่ใช้')}</label><select data-k="provider">${Object.entries(PROVIDERS).map(([k, p]) => `<option value="${k}" ${k === as.provider ? 'selected' : ''}>${esc(tr(p.label))}</option>`).join('')}</select>
-    ${compact ? `<p class="muted">${tr('ใส่ API key ทีหลังได้ที่ ⚙ ตั้งค่า')}</p>` : `<label>${tr('โมเดล (ว่างไว้ = ค่าแนะนำ)')}</label><input data-k="model" value="${esc(as.model)}" placeholder="${esc(PROVIDERS[as.provider]?.model)}">`}</div>`);
+    <label>${tr('ขนาดโมเดล')}</label><select data-x="tier"></select>
+    ${compact ? `<p class="muted">${tr('ใส่ API key ทีหลังได้ที่ ⚙ ตั้งค่า')}</p>` : `<div data-x="custom" hidden><label>${tr('ชื่อโมเดล (กำหนดเอง)')}</label><input data-k="model" value="${esc(as.model)}" placeholder="${esc(PROVIDERS[as.provider]?.model)}"></div>`}</div>`);
   choices(f.querySelector('[data-x=species]'), SPECIES, as.species, (v) => { as.species = v; changed(); });
   swatches(f.querySelector('[data-x=color]'), AS_COLORS, as.color, (v) => { as.color = v; changed(); });
+  // ขนาดโมเดลของแต่ละค่าย: เล็ก (เร็ว ถูก) · กลาง · ใหญ่ (ฉลาดสุด ช้ากว่า) · กำหนดเอง
+  const tierSel = f.querySelector('[data-x=tier]'), custom = f.querySelector('[data-x=custom]');
+  const tierOf = () => { const t = PROVIDERS[as.provider]?.tiers || {}; return !as.model ? 'default' : Object.keys(t).find((k) => t[k] === as.model) || 'custom'; };
+  const drawTier = () => {
+    const p = PROVIDERS[as.provider], t = p.tiers || {}, cur = tierOf();
+    const o = (v, label, id) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(label)}${id ? ' · ' + esc(id) : ''}</option>`;
+    tierSel.innerHTML = o('default', tr('ค่าแนะนำ (เร็ว)'), p.model) + o('small', tr('เล็ก (เร็ว ประหยัด)'), t.small) + o('medium', tr('กลาง'), t.medium) + o('large', tr('ใหญ่ (ฉลาดสุด ช้ากว่า)'), t.large) + o('custom', tr('กำหนดเอง…'));
+    if (custom) { custom.hidden = cur !== 'custom'; const m = custom.querySelector('input'); m.value = as.model || ''; m.placeholder = p.model; }
+  };
+  tierSel.onchange = () => {
+    const v = tierSel.value, t = PROVIDERS[as.provider].tiers || {};
+    as.model = v === 'default' ? '' : v === 'custom' ? (as.model || '') : t[v];
+    if (custom) custom.hidden = v !== 'custom';
+    if (v === 'custom') custom?.querySelector('input').focus();
+    changed('model');
+  };
   f.querySelectorAll('[data-k]').forEach((i) => {
     i.oninput = i.onchange = () => {
       as[i.dataset.k] = i.value;
-      if (i.dataset.k === 'provider') { const m = f.querySelector('[data-k=model]'); if (m) m.placeholder = PROVIDERS[i.value].model; }
+      if (i.dataset.k === 'provider') { as.model = ''; drawTier(); }
       changed(i.dataset.k);
     };
   });
+  drawTier();
   el.append(f);
 }
 
@@ -346,6 +364,30 @@ function panelTools(body, toolId) {
 }
 
 function panelChat(body, arg) { return renderChat(body, hub, arg); }
+
+// แถบเลือก AI + ขนาดโมเดลในหน้าแชทเลย (เปลี่ยนได้ทันทีโดยไม่ต้องไปที่โมดูล)
+function modelBar(as, status = {}) {
+  const bar = h('<div class="model-bar" style="display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap"><select data-x="prov" style="flex:0 0 44%;min-width:130px;text-overflow:ellipsis"></select><select data-x="tier" style="flex:1;min-width:130px;text-overflow:ellipsis"></select><input data-x="cm" hidden style="flex-basis:100%" maxlength="80"></div>');
+  const prov = bar.querySelector('[data-x=prov]'), tier = bar.querySelector('[data-x=tier]'), cm = bar.querySelector('[data-x=cm]');
+  prov.innerHTML = Object.entries(PROVIDERS).map(([k, p]) => `<option value="${k}" ${k === as.provider ? 'selected' : ''}>${status[k] ? '✓ ' : ''}${esc(tr(p.label).replace(/\s*\(.*\)\s*$/, ''))}</option>`).join('');
+  const tierOf = () => { const t = PROVIDERS[as.provider].tiers || {}; return !as.model ? 'default' : Object.keys(t).find((k) => t[k] === as.model) || 'custom'; };
+  const draw = () => {
+    const p = PROVIDERS[as.provider], t = p.tiers || {}, cur = tierOf();
+    const o = (v, label, id) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${esc(label)}${id ? ' · ' + esc(id) : ''}</option>`;
+    tier.innerHTML = o('default', tr('แนะนำ'), p.model) + o('small', tr('เล็ก'), t.small) + o('medium', tr('กลาง'), t.medium) + o('large', tr('ใหญ่'), t.large) + o('custom', tr('กำหนดเอง…'));
+    cm.hidden = cur !== 'custom'; cm.value = as.model || ''; cm.placeholder = tr('ชื่อโมเดล (กำหนดเอง)');
+  };
+  prov.onchange = () => { as.provider = prov.value; as.model = ''; save(); openPanel('chat', true); };
+  tier.onchange = () => {
+    const v = tier.value, t = PROVIDERS[as.provider].tiers || {};
+    as.model = v === 'default' ? '' : v === 'custom' ? (as.model || '') : t[v];
+    cm.hidden = v !== 'custom'; if (v === 'custom') cm.focus();
+    save(); toast(tr('เปลี่ยนโมเดลแล้ว'), 1500);
+  };
+  cm.onchange = () => { as.model = cm.value.trim(); save(); draw(); };
+  draw();
+  return bar;
+}
 
 // ผู้ช่วยที่เจ้าของ key ยังไม่ถูกใส่ → ย้ายไปใช้เจ้าที่มี key แล้ว (ใส่ key ครั้งเดียวใช้ได้ทุกที่)
 function adoptKey(status, prefer) {

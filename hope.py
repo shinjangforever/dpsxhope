@@ -17,13 +17,16 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import http.client
 import json
+import socket
 import os
 import posixpath
 import re
 import secrets
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -51,9 +54,9 @@ BOOK_NAME = re.compile(r"^[0-9a-f]{16}\.(txt|md|pdf|png|jpg|jpeg|webp)$")
 PROVIDERS = ("anthropic", "openai", "gemini", "openrouter")
 # โมเดลเริ่มต้นเมื่อผู้ใช้ไม่ได้เลือก (ตรงกับ app/js/providers.js)
 DEFAULT_MODELS = {
-    "anthropic": "claude-opus-5-5",
-    "openai": "gpt-5",
-    "gemini": "gemini-3.8-flash",
+    "anthropic": "claude-haiku-5-5",
+    "openai": "gpt-5-mini",
+    "gemini": "gemini-3.5-flash-lite",
     "openrouter": "openrouter/auto",
 }
 ANTHROPIC_VERSION = "2026-10-21"
@@ -90,7 +93,8 @@ class Store:
     def load_world(self):
         if not self.exists():
             return None
-        return json.loads(self.world.read_text(encoding="utf-8"))
+        with self.lock:  # ไม่อ่านชนกับตอนบันทึก (Windows: PermissionError ชั่วคราว)
+            return json.loads(self.world.read_text(encoding="utf-8"))
 
     def save_world(self, data: dict) -> None:
         if not isinstance(data, dict) or data.get("version") != 1:
@@ -215,7 +219,7 @@ def build_request(provider: str, key: str, model: str, system: str, messages: li
     if provider == "anthropic":
         body = {
             "model": model,
-            "max_tokens": 4096,
+            "max_tokens": 1500,
             "system": system,
             "messages": msgs,
             "output_config": {"effort": "low"},  # แชทสั้น ไม่ต้องคิดลึก
@@ -240,7 +244,11 @@ def build_request(provider: str, key: str, model: str, system: str, messages: li
             {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
             for m in msgs
         ]
-        body = {"contents": contents, "systemInstruction": {"parts": [{"text": system}]}}
+        body = {
+            "contents": contents,
+            "systemInstruction": {"parts": [{"text": system}]},
+            "generationConfig": {"thinkingConfig": {"thinkingLevel": "low" if "pro" in model else "minimal"}},  # แชทสั้น ไม่ต้องคิดลึก (เร็วขึ้นหลายเท่า)
+        }
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         headers = {"x-goog-api-key": key, "content-type": "application/json"}
         return url, headers, body
@@ -262,21 +270,41 @@ def parse_reply(provider: str, data: dict) -> str:
     return ""
 
 
-def call_provider(provider, key, model, system, messages, timeout=90) -> str:
+def call_provider(provider, key, model, system, messages, timeout=30) -> str:
+    """เรียก AI · ลองซ้ำ 1 ครั้งเมื่อหลุด/หมดเวลา/เซิร์ฟเวอร์ปลายทางขัดข้องชั่วคราว (Gemini บางครั้งตัดสายเฉยๆ)"""
     url, headers, body = build_request(provider, key, model, system, messages)
-    req = urllib.request.Request(url, json.dumps(body).encode(), headers, method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return parse_reply(provider, json.loads(r.read().decode("utf-8")))
-    except urllib.error.HTTPError as e:
-        detail = e.read().decode("utf-8", "replace")[:300]
-        if e.code in (401, 403):
-            raise RuntimeError(f"key ของ {provider} ใช้ไม่ได้ (ผิด หมดอายุ หรือถูกยกเลิก) · เปลี่ยน key ได้ที่ ⚙ ตั้งค่า") from None
-        if e.code == 404 and "model" in detail.lower():
-            raise RuntimeError(f"{provider} ไม่มีโมเดล \"{(model or '').strip() or DEFAULT_MODELS.get(provider)}\" แล้ว · แก้ชื่อโมเดลได้ที่ 🧩 โมดูล → ผู้ช่วย ({detail[:160]})") from None
-        raise RuntimeError(f"{provider} ตอบกลับ {e.code}: {detail}") from None
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"ต่อ {provider} ไม่ได้: {e.reason}") from None
+    payload = json.dumps(body).encode()
+    last = None
+    for attempt in (1, 2):
+        req = urllib.request.Request(url, payload, headers, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return parse_reply(provider, json.loads(r.read().decode("utf-8")))
+        except urllib.error.HTTPError as e:
+            detail = e.read().decode("utf-8", "replace")[:300]
+            if e.code in (500, 502, 503, 504) and attempt == 1:
+                last = f"{provider} ตอบกลับ {e.code}"
+                time.sleep(1.2)
+                continue
+            if e.code in (401, 403):
+                raise RuntimeError(f"key ของ {provider} ใช้ไม่ได้ (ผิด หมดอายุ หรือถูกยกเลิก) · เปลี่ยน key ได้ที่ ⚙ ตั้งค่า") from None
+            if e.code == 404 and "model" in detail.lower():
+                raise RuntimeError(f"{provider} ไม่มีโมเดล \"{(model or '').strip() or DEFAULT_MODELS.get(provider)}\" แล้ว · แก้ชื่อโมเดลได้ที่ 🧩 โมดูล → ผู้ช่วย ({detail[:160]})") from None
+            if e.code == 429:
+                raise RuntimeError(f"{provider} โควตาเต็มหรือเรียกถี่เกินไป (429) · รอสักครู่ หรือเลือกโมเดลขนาดเล็กลง") from None
+            raise RuntimeError(f"{provider} ตอบกลับ {e.code}: {detail}") from None
+        except (TimeoutError, socket.timeout):
+            last = f"{provider} ไม่ตอบภายใน {timeout} วินาที"
+        except urllib.error.URLError as e:
+            if isinstance(e.reason, (TimeoutError, socket.timeout)):
+                last = f"{provider} ไม่ตอบภายใน {timeout} วินาที"
+            elif attempt == 1 and isinstance(e.reason, ConnectionError):
+                last = f"ต่อ {provider} ไม่ได้: {e.reason}"
+            else:
+                raise RuntimeError(f"ต่อ {provider} ไม่ได้: {e.reason}") from None
+        except (ConnectionError, http.client.HTTPException, OSError) as e:  # เช่น RemoteDisconnected
+            last = f"{provider} ตัดการเชื่อมต่อ ({type(e).__name__})"
+    raise RuntimeError(f"{last} (ลองซ้ำแล้ว) · ลองส่งอีกครั้ง หรือเลือกโมเดลขนาดเล็กลงที่แถบด้านบนของแชท")
 
 
 # ---------------------------------------------------------------- http

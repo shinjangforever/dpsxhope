@@ -30,14 +30,15 @@ export const PROVIDERS = {
   anthropic: {
     label: 'Claude (Anthropic)',
     keysUrl: 'https://console.anthropic.com/settings/keys', // ยกเลิก key ได้ที่นี่
-    model: 'claude-opus-5-5',
+    model: 'claude-haiku-5-5',
+    tiers: { small: 'claude-haiku-5-5', medium: 'claude-sonnet-5-5', large: 'claude-opus-5-5' },
     keyHint: 'sk-ant-…  ได้ที่ console.anthropic.com',
     async direct(key, { model, system, messages }) {
       const d = await post('https://api.anthropic.com/v1/messages', {
         'x-api-key': key,
         'anthropic-version': '2026-10-21',
         'anthropic-dangerous-direct-browser-access': 'true',
-      }, { model: model || this.model, max_tokens: 4096, system, messages: clean(messages), output_config: { effort: 'low' } });
+      }, { model: model || this.model, max_tokens: 1500, system, messages: clean(messages), output_config: { effort: 'low' } });
       if (d.stop_reason === 'refusal') return tr('(ผู้ช่วยปฏิเสธคำขอนี้)');
       return d.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
     },
@@ -45,7 +46,8 @@ export const PROVIDERS = {
   openai: {
     label: 'ChatGPT (OpenAI)',
     keysUrl: 'https://platform.openai.com/api-keys', // ยกเลิก key ได้ที่นี่
-    model: 'gpt-5',
+    model: 'gpt-5-mini',
+    tiers: { small: 'gpt-5-nano', medium: 'gpt-5-mini', large: 'gpt-5' },
     keyHint: 'sk-…  ได้ที่ platform.openai.com',
     async direct(key, { model, system, messages }) {
       const d = await post('https://api.openai.com/v1/chat/completions', { authorization: 'Bearer ' + key },
@@ -56,12 +58,13 @@ export const PROVIDERS = {
   gemini: {
     label: 'Gemini (Google)',
     keysUrl: 'https://aistudio.google.com/apikey', // ยกเลิก key ได้ที่นี่
-    model: 'gemini-3.8-flash',
+    model: 'gemini-3.5-flash-lite',
+    tiers: { small: 'gemini-3.5-flash-lite', medium: 'gemini-3.6-flash', large: 'gemini-3.1-pro-preview' },
     keyHint: 'AIza…  ได้ที่ aistudio.google.com',
     async direct(key, { model, system, messages }) {
       const contents = clean(messages).map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
       const d = await post(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || this.model)}:generateContent`,
-        { 'x-goog-api-key': key }, { contents, systemInstruction: { parts: [{ text: system }] } });
+        { 'x-goog-api-key': key }, { contents, systemInstruction: { parts: [{ text: system }] }, generationConfig: { thinkingConfig: { thinkingLevel: /pro/.test(model || this.model) ? 'low' : 'minimal' } } });
       return (d.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('');
     },
   },
@@ -69,6 +72,7 @@ export const PROVIDERS = {
     label: 'OpenRouter (หลายโมเดล)',
     keysUrl: 'https://openrouter.ai/settings/keys', // ยกเลิก key ได้ที่นี่
     model: 'openrouter/auto',
+    tiers: { small: 'anthropic/claude-haiku-5-5', medium: 'anthropic/claude-sonnet-5-5', large: 'anthropic/claude-opus-5-5' },
     keyHint: 'sk-or-…  ได้ที่ openrouter.ai',
     async direct(key, { model, system, messages }) {
       const d = await post('https://openrouter.ai/api/v1/chat/completions', { authorization: 'Bearer ' + key },

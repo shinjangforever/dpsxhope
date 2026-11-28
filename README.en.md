@@ -15,7 +15,7 @@ It runs on Windows, macOS, Linux, Android and iOS. [ภาษาไทย](READM
 - **LibraryStoryHope**: a bookshelf that keeps the whole first version of dpsxhope as the origin story of this world.
 - **Thai and English**: every menu and tool works in both languages. Switch any time with the button in the top bar.
 
-![Hope World: a tiny room floating above a sea of clouds](assets/preview/hope-world-poster.jpg)
+![Hope World: a tiny room, your character, chatting with the assistant cc, picking a model size](assets/preview/hope-world-preview.webp)
 
 ## Run
 

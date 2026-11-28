@@ -1,6 +1,7 @@
 // อัดคลิปพรีวิว Hope World จากโลกจริง (ใช้ตอนทำคลิป ไม่ถูกโหลดในการใช้งานปกติ)
 // วิธีใช้: เปิดแอปที่มีโลกแล้ว ตั้งหน้าจอ 1280x720 รัน python tools/receive.py out.webm
 // แล้วใน console: (await import('./dev/record-preview.js')).record()
+// ทีละเฟรม (คมและเวลาแม่นกว่า): record({ frames: true }) แล้วเรียก window.__step(i) → JPEG dataURL ของเฟรมที่ i (30 fps) แล้วต่อด้วย ffmpeg
 // ภาพปก: python tools/receive.py poster.png แล้ว (await import('./dev/record-preview.js')).poster()
 import * as THREE from 'three';
 import { randomAvatar } from '../js/avatar.js';
@@ -33,7 +34,7 @@ const CAPTIONS = [
   [15.5, 24.5, 'แต่งห้องได้ตามใจ', 'Decorate it your way', '5 บรรยากาศ · เปลี่ยนสีผนังและพื้น · เปิดปิดเฟอร์นิเจอร์', '5 moods · wall and floor colors · furniture on or off'],
   [27, 32.5, 'LibraryStoryHope', '', 'ของเก่าไม่ถูกทิ้ง แค่ถูกเก็บไว้เป็นจุดกำเนิด', 'Nothing old was thrown away. It became where Hope began'],
   [34, 39.5, 'เครื่องมือที่ใช้ทุกวัน', 'Everyday tools', 'เครื่องคิดเลข · โน้ต · จับเวลา · นับถอยหลัง · สิ่งที่ต้องทำ', 'Calculator · notes · stopwatch · countdown · to-do'],
-  [41, 46.5, 'ผู้ช่วยต่อ AI ที่คุณใช้ประจำ', 'Your assistant uses the AI you already have', 'Claude · ChatGPT · Gemini · OpenRouter', 'เมนูไทย / English · Thai and English menus'],
+  [41, 46.5, 'ผู้ช่วยต่อ AI ที่คุณใช้ประจำ', 'Your assistant uses the AI you already have', 'Claude · ChatGPT · Gemini · OpenRouter · เลือกโมเดลเล็ก / กลาง / ใหญ่ได้', 'Pick a small, medium or large model per provider'],
   [48, 56, 'Hope World', '', 'Windows · macOS · Linux · Android · iOS', 'ไทย · English', 'big'],
 ];
 const THEME_AT = [[15.5, 'sakura'], [17.3, 'mint'], [19.1, 'neon'], [20.9, 'cocoa'], [22.7, 'twilight']];
@@ -98,7 +99,7 @@ function caption(ctx, t) {
   ctx.restore();
 }
 
-export async function record({ upload = 'http://127.0.0.1:4800/', end = END } = {}) {
+export async function record({ upload = 'http://127.0.0.1:4800/', end = END, frames = false } = {}) {
   const H$ = window.__hope, S = H$.scene;
   const room0 = structuredClone(H$.room()), world = H$.world;
   document.querySelectorAll('#topbar,#dock,#panel,#toast,.hint').forEach((e) => { e.dataset.recHidden = e.hidden; e.hidden = true; });
@@ -115,7 +116,7 @@ export async function record({ upload = 'http://127.0.0.1:4800/', end = END } = 
   let t0 = null, themeIdx = 0;
   const orig = S.renderer.render.bind(S.renderer);
   S.renderer.render = (scene, cam) => {
-    const now = performance.now();
+    const now = window.__vnow ?? performance.now();
     t0 ??= now;
     const t = (now - t0) / 1000;
     const { p, q } = cameraAt(t);
@@ -132,6 +133,28 @@ export async function record({ upload = 'http://127.0.0.1:4800/', end = END } = 
     const fade = Math.min(1, t / 0.8, (end - t) / 1.2);
     if (fade < 1) { ctx.fillStyle = `rgba(14,12,28,${1 - Math.max(0, fade)})`; ctx.fillRect(0, 0, W, H); }
   };
+
+  if (frames) {
+    // โหมดทีละเฟรม: คุมเวลาเอง (30 fps คงที่) ไม่ขึ้นกับความเร็วเรนเดอร์ของเครื่อง · ให้สคริปต์ภายนอกเรียก __step(i) แล้วเก็บภาพ
+    S.renderer.setAnimationLoop(null);
+    S.clock.getDelta();
+    window.__comp = comp;
+    window.__step = (i, quality = 0.92) => {
+      window.__vnow = 1000 + (i * 1000) / FPS;
+      const dt = 1 / FPS;
+      S.clock.getDelta = () => dt;
+      S.clock.elapsedTime += dt;
+      S.tick();
+      return comp.toDataURL('image/jpeg', quality);
+    };
+    window.__stepEnd = () => {
+      window.__vnow = undefined;
+      S.renderer.render = orig;
+      S.controls.enabled = true;
+      S.setRoom(room0, H$.books);
+    };
+    return { frames: Math.round(end * FPS), fps: FPS };
+  }
 
   const stream = comp.captureStream(FPS);
   const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));

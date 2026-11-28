@@ -208,7 +208,7 @@ class ProviderShapeTest(unittest.TestCase):
         url, h, b = hope.build_request("anthropic", "k", "", "sys", self.msgs)
         self.assertEqual(url, "https://api.anthropic.com/v1/messages")
         self.assertEqual(h["anthropic-version"], "2026-10-21")
-        self.assertEqual(b["model"], "claude-opus-5-5")
+        self.assertEqual(b["model"], "claude-haiku-5-5")
         self.assertEqual(b["system"], "sys")
         self.assertEqual([m["role"] for m in b["messages"]], ["user", "assistant"])  # role อื่นถูกตัดทิ้ง
         self.assertNotIn("temperature", b)

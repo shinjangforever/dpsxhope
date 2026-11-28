@@ -54,6 +54,7 @@ export async function renderChat(body, ctx, view) {
   bar.querySelector('[data-a=list]').onclick = () => ctx.openPanel('chat', 'list');
 
   if (view === 'list') return listView(wrap, ctx, as);
+  wrap.append(ctx.modelBar(as, status));
 
   if (!status[as.provider]) {
     wrap.append(h(`<div class="card"><b>${esc(tr('ยังไม่ได้เชื่อม {p}', { p: tr(ctx.PROVIDERS[as.provider].label) }))}</b>
@@ -123,6 +124,7 @@ export async function renderChat(body, ctx, view) {
       box.append(row);
     });
     bubble.after(box);
+    log.scrollTop = log.scrollHeight;
     if (later.length) setTimeout(() => later.forEach((f) => f()), 900);
   };
 

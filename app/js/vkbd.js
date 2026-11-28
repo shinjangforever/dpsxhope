@@ -14,6 +14,7 @@ const visible = (el) => el && el.isConnected && el.offsetParent !== null && !el.
 
 export function setupKeyboard() {
   const st = { open: false, lang: getLang() === 'en' ? 'en' : 'th', ...load() };
+  st.open = false; // เริ่มปิดเสมอ: คีย์บอร์ดจริง/ของมือถือพิมพ์ปกติได้ เปิดแป้นลอยเฉพาะตอนกด ⌨
   let shift = false, last = null, repeat = 0;
 
   const fab = document.createElement('button');
@@ -179,6 +180,5 @@ export function setupKeyboard() {
   onLang(label);
   label();
   addEventListener('resize', () => { if (st.x != null && st.x > innerWidth - 120) { delete st.x; delete st.y; box.removeAttribute('style'); keep(st); } });
-  if (st.open) toggle(true);
   return { toggle, insert };
 }

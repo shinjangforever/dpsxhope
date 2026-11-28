@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 export const SKINS = ['#ffe3cf', '#f6c9a5', '#e7ab83', '#c98b62', '#9c6644', '#6e4630'];
 export const HAIR_COLORS = ['#2b2238', '#5a3b2e', '#a86b3c', '#f2c86b', '#f29bb8', '#9b8cff', '#6fd6c5', '#e8e6f2'];
-export const OUTFIT_COLORS = ['#ffb38a', '#ff8fb1', '#b8a6ff', '#7fe0c4', '#8fd3ff', '#ffd98a', '#3a3560', '#f4f1ff', '#2f6f6a', '#c2543f'];
+export const OUTFIT_COLORS = ['#ffb38a', '#ff8fb1', '#b8a6ff', '#7fe0c4', '#8fd3ff', '#ffd98a', '#3a3560', '#f4f1ff', '#2f6f6a', '#c2543f', '#1a1a1f'];
 export const HAIRS = { short: 'สั้น', bob: 'บ๊อบ', spiky: 'ชี้ฟู', long: 'ยาว', bun: 'มวยจุก', twin: 'แกละ', cap: 'หมวกแก๊ป', none: 'ไม่มี' };
 export const OUTFITS = { hoodie: 'ฮู้ดดี้', jacket: 'แจ็กเก็ต', dress: 'เดรส', overall: 'เอี๊ยม' };
 export const EYES = { round: 'กลมโต', smile: 'ยิ้มตา', sharp: 'คม' };

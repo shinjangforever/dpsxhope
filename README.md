@@ -17,7 +17,7 @@
   <a href="#english">English</a>
 </p>
 
-<p align="center"><img src="assets/preview/hope-world-poster.jpg" alt="Hope World: ห้องจิ๋วลอยเหนือทะเลเมฆ" width="100%"></p>
+<p align="center"><img src="assets/preview/hope-world-preview.webp" alt="Hope World: ห้องจิ๋วลอยเหนือทะเลเมฆ · ตัวละคร · แชทกับผู้ช่วย cc · เลือกขนาดโมเดล" width="100%"></p>
 
 ## มีอะไรบ้าง
 
