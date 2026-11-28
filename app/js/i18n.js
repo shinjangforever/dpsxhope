@@ -238,6 +238,10 @@ export const EN = {
   'ผู้ช่วยตอบไม่ได้': 'The assistant could not reply',
   'เบราว์เซอร์นี้ (IndexedDB)': 'this browser (IndexedDB)',
 
+  // ---- แป้นพิมพ์บนจอ
+  'แป้นพิมพ์บนจอ': 'On-screen keyboard', 'แตะช่องที่จะพิมพ์ก่อน': 'Tap the field you want to type in first',
+  'ปิดแป้นพิมพ์': 'Close keyboard', 'เว้นวรรค': 'space',
+
   // ---- เกม
   'หมากรุก': 'Chess', 'โป๊กเกอร์': 'Poker',
   'โหมด': 'Mode', 'ระดับ': 'Level', 'ฝ่าย': 'Side',

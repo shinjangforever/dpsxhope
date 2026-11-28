@@ -7,6 +7,7 @@ import { PROVIDERS, systemPrompt, guessProvider } from './providers.js';
 import { renderChat } from './chat.js';
 import { renderData, myShelf, readMyBook } from './mydata.js';
 import { t as tr, getLang, setLang, onLang, applyStatic, locale } from './i18n.js';
+import { setupKeyboard } from './vkbd.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -22,6 +23,7 @@ const ui = { panel: null, panelArg: undefined, obDraw: null };
 // ------------------------------------------------------------ boot
 async function boot() {
   applyStatic();
+  try { setupKeyboard(); } catch (e) { console.warn('keyboard', e); } // แป้นพิมพ์บนจอ ใช้ได้ตั้งแต่หน้าแรก
   const msg = $('#splash-msg');
   try {
     scene = new World($('#scene'), { quality: 'auto' });
@@ -635,7 +637,7 @@ async function panelSettings(body) {
     <label>${tr('สำรองข้อมูล')}</label><div class="row"><button class="btn mint sm" data-a="export">${tr('ส่งออกไฟล์สำรอง')}</button><button class="btn ghost sm" data-a="import">${tr('นำเข้าไฟล์สำรอง')}</button></div>
     <p class="muted">${tr('ไฟล์สำรองไม่มี API key และไฟล์หนังสือที่นำเข้า (หนังสืออยู่ในโฟลเดอร์ library)')}</p>
     <label>${tr('ติดตั้งเป็นแอป')}</label><p class="muted">${tr('Windows/Mac/Linux: ปุ่มติดตั้งในแถบที่อยู่ของ Chrome หรือ Edge · Android: เมนู ⋮ → ติดตั้งแอป · iPhone/iPad: ปุ่มแชร์ → เพิ่มไปยังหน้าจอโฮม')}</p>
-    <p class="muted">Hope World 0.4.0</p></div>`);
+    <p class="muted">Hope World 0.4.1</p></div>`);
   opts.querySelector('input').onchange = (e) => { world.settings.sound = e.target.checked; save(); };
   opts.querySelector('[data-a=view]').onclick = () => scene.resetView();
   opts.querySelector('[data-a=notify]').onclick = async () => {

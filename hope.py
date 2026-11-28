@@ -31,7 +31,7 @@ import webbrowser
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 ROOT = Path(__file__).resolve().parent
 DEFAULT_PORT = 4777
 MAX_BODY = 8 * 1024 * 1024  # world.json ใหญ่ได้ถึง 8 MB (โน้ตและประวัติแชทหลายห้อง)
