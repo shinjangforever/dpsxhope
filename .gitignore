@@ -22,9 +22,16 @@ Thumbs.db
 # Data (my-docs คือเอกสารส่วนตัวของผู้ใช้ ห้ามขึ้น Git)
 my-docs/
 *.faiss
-rag-pipeline/data/
-rag-pipeline/data-demo/
+library/story-hope/rag-pipeline/data/
+library/story-hope/rag-pipeline/data-demo/
 logs/
-agent-kit/jobs/work/
+library/story-hope/agent-kit/jobs/work/
 *.index
 chroma_db/
+
+# Hope World data (ข้อมูลผู้ใช้อยู่นอก repo ที่ ~/HopeWorld)
+world.json
+world.prev.json
+keys.json
+*.webm
+assets/preview/*.mp4
