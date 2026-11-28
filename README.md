@@ -12,6 +12,7 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/code-MIT-ffb38a" alt="MIT"></a>
   <img src="https://img.shields.io/badge/version-0.4.0-b8a6ff" alt="0.4.0">
+  <img src="https://img.shields.io/badge/status-%E0%B8%81%E0%B8%B3%E0%B8%A5%E0%B8%B1%E0%B8%87%E0%B8%9E%E0%B8%B1%E0%B8%92%E0%B8%99%E0%B8%B2-ffb38a" alt="กำลังพัฒนา">
   <img src="https://img.shields.io/badge/python-3.9%2B-1d1b33" alt="Python 3.9+">
   <a href="README.en.md">English</a>
 </p>
