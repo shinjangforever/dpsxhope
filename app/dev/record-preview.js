@@ -103,8 +103,8 @@ export async function record({ upload = 'http://127.0.0.1:4800/', end = END, fra
   const H$ = window.__hope, S = H$.scene;
   const room0 = structuredClone(H$.room()), world = H$.world;
   document.querySelectorAll('#topbar,#dock,#panel,#toast,.hint').forEach((e) => { e.dataset.recHidden = e.hidden; e.hidden = true; });
-  // เพื่อนสองคนให้ห้องดูมีชีวิต
-  const friends = [{ id: 'f1', name: 'มินต์', avatar: randomAvatar() }, { id: 'f2', name: 'ซัน', avatar: randomAvatar() }];
+  // เพื่อนหนึ่งคน (XY) ให้ห้องดูมีชีวิต
+  const friends = [{ id: 'f1', name: 'XY', avatar: randomAvatar() }];
   S.setActors({ user: world.user, assistant: H$.assistant(), characters: [...world.characters, ...friends] });
   S.me.position.set(1.6, 0.03, 0.6);
   S.controls.enabled = false;
