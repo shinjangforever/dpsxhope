@@ -1,380 +1,555 @@
 #!/usr/bin/env python3
-"""hope.py — ตัวเริ่มต้นเดียวสำหรับใช้และตรวจ dpsxhope (ใช้ไลบรารีมาตรฐานของ Python เท่านั้น)
+"""Hope World launcher (Python 3.9+ stdlib only).
 
-เปิดเมนูภาษาไทย (ไม่ต้องจำคำสั่ง):
-    python hope.py                   หรือดับเบิลคลิก start.cmd (Windows) / bash start.sh (macOS, Linux)
+    python hope.py            เปิดโลก (เสิร์ฟแอป + โฟลเดอร์ข้อมูล) แล้วเปิดเบราว์เซอร์
+    python hope.py --no-open  เปิดเซิร์ฟเวอร์อย่างเดียว
+    python hope.py --port 4777 --home PATH
+    python hope.py info       บอกที่อยู่โฟลเดอร์ข้อมูล
 
-คำสั่งตรง:
-    python hope.py setup             ตั้งค่าครั้งแรก: ติดตั้งไลบรารี เลือก AI ที่ใช้ตอบ
-    python hope.py demo              ลองดูใน 1-2 นาทีด้วยเอกสารตัวอย่าง (ไม่ต้องมี key ก็เห็นส่วนค้นหา)
-    python hope.py docs [โฟลเดอร์]   ใส่เอกสาร (ไม่ระบุ = โฟลเดอร์ my-docs, หรือ --sample th)
-    python hope.py ask ["คำถาม"]     ถามจากเอกสาร (ไม่ใส่คำถาม = คุยต่อเนื่อง)
-    python hope.py agent "งาน"       ให้ agent ทำงาน (Claude หรือ Ollama ในเครื่อง)
-    python hope.py auto list         งานอัตโนมัติ: เฝ้าโฟลเดอร์แล้วทำงานให้ (auto run ชื่องาน --dry-run)
-    python hope.py stack             ดูว่าเครื่องนี้มีภาษาและเครื่องมืออะไร ทำอะไรได้แล้วบ้าง
-    python hope.py stack map         แผนที่ stack: สาย × ระดับ (ต่อด้วย tools, path สาย, show ชื่อ)
-    python hope.py stack learn สาย   บทเรียนเป็นขั้นของสายนั้น ไล่ทีละระดับ
-    python hope.py config            ดู/แก้ค่า เช่น config set RAG_TOP_K 6
-    python hope.py new-tool ชื่อ     สร้างเครื่องมือใหม่ให้ agent จากแม่แบบ
-    python hope.py status            ตรวจเครื่องและบอกขั้นต่อไป
-
-สำหรับผู้พัฒนา:
-    python hope.py list [-v]         รายการต้นแบบและสถานะการทดสอบ
-    python hope.py test [ชุด]        ชุด: unit | mock | all (ค่าเริ่มต้น unit)
-    python hope.py check-links       ตรวจลิงก์และหัวข้อที่ลิงก์ไปถึงในไฟล์ .md
-    python hope.py check             check-links + test unit + ตรวจ catalog (ใช้เป็นด่านก่อน push)
-    python hope.py audit             ตรวจช่องโหว่ที่รู้แล้วในไลบรารี (npm audit และ pip-audit ต้องต่ออินเทอร์เน็ต)
-
-ทุกคำสั่งไม่ต้องใช้ API key และไม่ต้องมี Docker ยกเว้นตอนใช้ AI ตอบจริง
+ข้อมูลทั้งหมดอยู่ในโฟลเดอร์ HOPE_HOME (ค่าเริ่มต้น ~/HopeWorld):
+    world.json   ผู้ใช้ ห้อง ตัวละคร ผู้ช่วย โน้ต สิ่งที่ต้องทำ บทสนทนา
+    keys.json    API key ของ provider (ไม่ส่งกลับไปที่เบราว์เซอร์)
+    library/     ไฟล์ที่ผู้ใช้นำเข้าชั้นหนังสือ (txt md pdf png jpg webp)
+เซิร์ฟเวอร์ฟังเฉพาะ 127.0.0.1 และรับเฉพาะคำขอที่มาจาก localhost
 """
+from __future__ import annotations
+
 import argparse
+import base64
+import hashlib
 import json
 import os
+import posixpath
 import re
-import subprocess
+import secrets
 import sys
-import unicodedata
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
 
+VERSION = "0.4.0"
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
-
-from hopekit import audit, commands, menu, runner, stack, stackmap  # noqa: E402
-
-CATALOG = ROOT / "catalog.json"
-SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__", "dist", "my-docs"}
-
-# ชุดทดสอบ: unit ไม่ต้องติดตั้งอะไรเพิ่ม (ถ้าไม่มี rank_bm25 จะข้ามข้อที่ต้องใช้)
-SUITES = {
-    "unit": ["test_blueprints.py", "test_thai_search.py", "test_catalog.py", "test_easy_cli.py", "test_robotics_demo.py",
-             "test_robokit.py", "test_agent_llm.py", "test_automation.py", "test_stack.py", "test_stackmap.py", "test_examples.py"],
-    "mock": ["test_mock_e2e.py"],
+DEFAULT_PORT = 4777
+MAX_BODY = 8 * 1024 * 1024  # world.json ใหญ่ได้ถึง 8 MB (โน้ตและประวัติแชทหลายห้อง)
+MAX_BOOK = 30 * 1024 * 1024  # ไฟล์หนังสือที่นำเข้า ไฟล์ละไม่เกิน 30 MB
+MAX_LIBRARY = 1024 * 1024 * 1024  # ชั้นของผู้ใช้รวมไม่เกิน 1 GB
+# ชนิดไฟล์ที่รับเข้าชั้น: นามสกุล -> (content-type, ตรวจไบต์แรก)
+BOOK_TYPES = {
+    "txt": ("text/plain; charset=utf-8", None),
+    "md": ("text/plain; charset=utf-8", None),  # ส่งเป็น text เสมอ แอปแปลง markdown เองแบบปลอดภัย
+    "pdf": ("application/pdf", lambda b: b.startswith(b"%PDF-")),
+    "png": ("image/png", lambda b: b.startswith(b"\x89PNG\r\n\x1a\n")),
+    "jpg": ("image/jpeg", lambda b: b.startswith(b"\xff\xd8\xff")),
+    "jpeg": ("image/jpeg", lambda b: b.startswith(b"\xff\xd8\xff")),
+    "webp": ("image/webp", lambda b: b[:4] == b"RIFF" and b[8:12] == b"WEBP"),
 }
-SUITES["all"] = SUITES["unit"] + SUITES["mock"]
+BOOK_NAME = re.compile(r"^[0-9a-f]{16}\.(txt|md|pdf|png|jpg|jpeg|webp)$")
+PROVIDERS = ("anthropic", "openai", "gemini", "openrouter")
+# โมเดลเริ่มต้นเมื่อผู้ใช้ไม่ได้เลือก (ตรงกับ app/js/providers.js)
+DEFAULT_MODELS = {
+    "anthropic": "claude-opus-5-5",
+    "openai": "gpt-5",
+    "gemini": "gemini-3.8-flash",
+    "openrouter": "openrouter/auto",
+}
+ANTHROPIC_VERSION = "2026-10-21"
 
 
-def _utf8() -> None:
-    for stream in (sys.stdout, sys.stderr):
+def default_home() -> Path:
+    env = os.environ.get("HOPE_HOME")
+    return Path(env).expanduser() if env else Path.home() / "HopeWorld"
+
+
+# ---------------------------------------------------------------- storage
+class Store:
+    def __init__(self, home: Path):
+        self.home = home
+        self.lock = threading.Lock()
+
+    @property
+    def world(self) -> Path:
+        return self.home / "world.json"
+
+    @property
+    def keys(self) -> Path:
+        return self.home / "keys.json"
+
+    def exists(self) -> bool:
+        return self.world.is_file()
+
+    def _write(self, path: Path, text: str) -> None:
+        self.home.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(text, encoding="utf-8")
+        os.replace(tmp, path)
+
+    def load_world(self):
+        if not self.exists():
+            return None
+        return json.loads(self.world.read_text(encoding="utf-8"))
+
+    def save_world(self, data: dict) -> None:
+        if not isinstance(data, dict) or data.get("version") != 1:
+            raise ValueError("world.json ต้องเป็น object ที่มี version = 1")
+        with self.lock:
+            if self.world.is_file():  # สำรองรุ่นก่อนหน้าไว้ 1 รุ่น
+                os.replace(self.world, self.home / "world.prev.json")
+            self._write(self.world, json.dumps(data, ensure_ascii=False, indent=1))
+
+    @property
+    def prev(self) -> Path:
+        return self.home / "world.prev.json"
+
+    def forget_prev(self) -> None:
+        """ลบสำเนารุ่นก่อน เพื่อให้ข้อมูลที่ผู้ใช้เพิ่งลบไม่เหลือค้างในเครื่อง"""
+        with self.lock:
+            self.prev.unlink(missing_ok=True)
+
+    def erase(self) -> list:
+        """ลบโลกทั้งหมดของผู้ใช้จากเครื่องนี้: world, สำเนารุ่นก่อน, key, หนังสือที่นำเข้า และไฟล์ชั่วคราว"""
+        removed = []
+        with self.lock:
+            for p in (self.world, self.prev, self.keys, *self.home.glob("*.json.tmp")):
+                if p.is_file():
+                    p.unlink()
+                    removed.append(p.name)
+            if self.library.is_dir():
+                for p in self.library.iterdir():
+                    if p.is_file() and (BOOK_NAME.match(p.name) or p.name.endswith(".part")):
+                        p.unlink()
+                        removed.append("library/" + p.name)
+                try:
+                    self.library.rmdir()
+                except OSError:
+                    pass  # มีไฟล์อื่นที่ไม่ใช่ของแอป ไม่แตะ
+        return removed
+
+    # ---- หนังสือที่ผู้ใช้นำเข้า
+    @property
+    def library(self) -> Path:
+        return self.home / "library"
+
+    def book_path(self, name: str) -> Path | None:
+        """คืน path เฉพาะชื่อที่แอปสร้างเอง (กันการอ่าน/ลบไฟล์อื่นนอกชั้น)"""
+        return self.library / name if BOOK_NAME.match(name or "") else None
+
+    def library_size(self) -> int:
+        if not self.library.is_dir():
+            return 0
+        return sum(p.stat().st_size for p in self.library.iterdir() if p.is_file())
+
+    def add_book(self, ext: str, data: bytes) -> dict:
+        ext = (ext or "").lower().lstrip(".")
+        if ext not in BOOK_TYPES:
+            raise ValueError("ไฟล์ชนิดนี้ยังเปิดในชั้นไม่ได้ (รับ txt md pdf png jpg webp)")
+        if not data:
+            raise ValueError("ไฟล์ว่าง")
+        if len(data) > MAX_BOOK:
+            raise ValueError("ไฟล์ใหญ่เกิน 30 MB")
+        check = BOOK_TYPES[ext][1]
+        if check and not check(data):
+            raise ValueError("เนื้อไฟล์ไม่ตรงกับนามสกุล")
+        if check is None:  # ข้อความต้องเป็น UTF-8 จริง
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError:
+                raise ValueError("ไฟล์ข้อความต้องเป็น UTF-8") from None
+        with self.lock:
+            if self.library_size() + len(data) > MAX_LIBRARY:
+                raise ValueError("ชั้นหนังสือเต็ม (1 GB) · ลบเล่มที่ไม่ใช้ก่อน")
+            self.library.mkdir(parents=True, exist_ok=True)
+            name = f"{secrets.token_hex(8)}.{ext}"
+            tmp = self.library / (name + ".part")
+            tmp.write_bytes(data)
+            os.replace(tmp, self.library / name)
+        return {"file": name, "size": len(data)}
+
+    def remove_book(self, name: str) -> bool:
+        p = self.book_path(name)
+        if not p:
+            raise ValueError("ชื่อไฟล์ไม่ถูกต้อง")
+        with self.lock:
+            if p.is_file():
+                p.unlink()
+                return True
+        return False
+
+    def load_keys(self) -> dict:
+        if not self.keys.is_file():
+            return {}
         try:
-            stream.reconfigure(encoding="utf-8")
-        except Exception:
-            pass
+            data = json.loads(self.keys.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {k: v for k, v in data.items() if k in PROVIDERS and isinstance(v, str)}
+
+    def set_key(self, provider: str, value: str) -> None:
+        if provider not in PROVIDERS:
+            raise ValueError("ไม่รู้จัก provider นี้")
+        with self.lock:
+            keys = self.load_keys()
+            if value:
+                keys[provider] = value.strip()
+            else:
+                keys.pop(provider, None)
+            self._write(self.keys, json.dumps(keys, indent=1))
+            try:
+                os.chmod(self.keys, 0o600)
+            except OSError:
+                pass
 
 
-def load_catalog() -> list[dict]:
-    return json.loads(CATALOG.read_text(encoding="utf-8"))["modules"]
+# ---------------------------------------------------------------- providers
+def build_request(provider: str, key: str, model: str, system: str, messages: list):
+    """คืน (url, headers, body) ของ provider นั้น · messages = [{role, content}]"""
+    model = (model or "").strip() or DEFAULT_MODELS.get(provider, "")
+    msgs = [
+        {"role": m["role"], "content": str(m["content"])}
+        for m in messages
+        if m.get("role") in ("user", "assistant") and m.get("content")
+    ]
+    if provider == "anthropic":
+        body = {
+            "model": model,
+            "max_tokens": 4096,
+            "system": system,
+            "messages": msgs,
+            "output_config": {"effort": "low"},  # แชทสั้น ไม่ต้องคิดลึก
+        }
+        headers = {
+            "x-api-key": key,
+            "anthropic-version": ANTHROPIC_VERSION,
+            "content-type": "application/json",
+        }
+        return "https://api.anthropic.com/v1/messages", headers, body
+    if provider in ("openai", "openrouter"):
+        url = (
+            "https://api.openai.com/v1/chat/completions"
+            if provider == "openai"
+            else "https://openrouter.ai/api/v1/chat/completions"
+        )
+        body = {"model": model, "messages": [{"role": "system", "content": system}] + msgs}
+        headers = {"authorization": "Bearer " + key, "content-type": "application/json"}
+        return url, headers, body
+    if provider == "gemini":
+        contents = [
+            {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+            for m in msgs
+        ]
+        body = {"contents": contents, "systemInstruction": {"parts": [{"text": system}]}}
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+        headers = {"x-goog-api-key": key, "content-type": "application/json"}
+        return url, headers, body
+    raise ValueError("ไม่รู้จัก provider นี้")
 
 
-def cmd_list(args) -> int:
-    for m in load_catalog():
-        print(f"{m['id']:<14} {m['path']:<18} {m['summary']}")
-        if args.verbose:
-            print(f"{'':<14} รัน        : {m['run']}")
-            print(f"{'':<14} ต้องมี     : {', '.join(m['needs']) or '-'}")
-            print(f"{'':<14} ทดสอบแล้ว  : {'; '.join(m['verified']) or '-'}")
-            print(f"{'':<14} ยังไม่ทดสอบ: {'; '.join(m['unverified']) or '-'}")
-    return 0
+def parse_reply(provider: str, data: dict) -> str:
+    if provider == "anthropic":
+        if data.get("stop_reason") == "refusal":
+            return "(ผู้ช่วยปฏิเสธคำขอนี้)"
+        return "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
+    if provider in ("openai", "openrouter"):
+        choices = data.get("choices") or [{}]
+        return (choices[0].get("message") or {}).get("content") or ""
+    if provider == "gemini":
+        cands = data.get("candidates") or [{}]
+        parts = (cands[0].get("content") or {}).get("parts") or []
+        return "".join(p.get("text", "") for p in parts)
+    return ""
 
 
-def run_suite(name: str) -> int:
-    if name not in SUITES:
-        print(f"ไม่รู้จักชุด '{name}' เลือกได้: {', '.join(SUITES)}")
-        return 2
-    failed = 0
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8", "HF_HUB_OFFLINE": os.environ.get("HF_HUB_OFFLINE", "1")}
-    for pattern in SUITES[name]:
-        print(f"\n--- {pattern} ---", flush=True)
-        code = subprocess.run(
-            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", pattern, "-v"],
-            cwd=ROOT, env=env,
-        ).returncode
-        failed |= code != 0
-    return 1 if failed else 0
+def call_provider(provider, key, model, system, messages, timeout=90) -> str:
+    url, headers, body = build_request(provider, key, model, system, messages)
+    req = urllib.request.Request(url, json.dumps(body).encode(), headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return parse_reply(provider, json.loads(r.read().decode("utf-8")))
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", "replace")[:300]
+        if e.code in (401, 403):
+            raise RuntimeError(f"key ของ {provider} ใช้ไม่ได้ (ผิด หมดอายุ หรือถูกยกเลิก) · เปลี่ยน key ได้ที่ ⚙ ตั้งค่า") from None
+        if e.code == 404 and "model" in detail.lower():
+            raise RuntimeError(f"{provider} ไม่มีโมเดล \"{(model or '').strip() or DEFAULT_MODELS.get(provider)}\" แล้ว · แก้ชื่อโมเดลได้ที่ 🧩 โมดูล → ผู้ช่วย ({detail[:160]})") from None
+        raise RuntimeError(f"{provider} ตอบกลับ {e.code}: {detail}") from None
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"ต่อ {provider} ไม่ได้: {e.reason}") from None
 
 
-def cmd_test(args) -> int:
-    return run_suite(args.suite)
+# ---------------------------------------------------------------- http
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "[::1]"}
 
 
-# ---------- ตรวจลิงก์ ----------
-
-_MD_LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
-_HTML_LINK = re.compile(r"""(?:href|src)=["']([^"']+)["']""")
-_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$")
-
-
-def github_slug(heading: str) -> str:
-    """รหัสหัวข้อแบบที่ GitHub ใช้: ตัวพิมพ์เล็ก ตัดเครื่องหมายวรรคตอน เว้นวรรคเป็นขีด (เก็บอักษรไทยและวรรณยุกต์)"""
-    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading).lower()
-    kept = [c for c in text if c in " -_" or unicodedata.category(c)[0] in "LMN"]
-    return "".join(kept).replace(" ", "-")
-
-
-def anchors_of(path: Path) -> set[str]:
-    anchors: set[str] = set()
-    seen: dict[str, int] = {}
-    in_fence = False
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.lstrip().startswith("```"):
-            in_fence = not in_fence
-            continue
-        match = None if in_fence else _HEADING.match(line)
-        if match:
-            slug = github_slug(match.group(1))
-            count = seen.get(slug, 0)
-            seen[slug] = count + 1
-            anchors.add(slug if count == 0 else f"{slug}-{count}")
-    return anchors
+def app_csp() -> str:
+    """CSP ของหน้าแอป: สคริปต์จากเซิร์ฟเวอร์นี้เท่านั้น (+ importmap ที่ล็อกด้วย hash) คุยกับเซิร์ฟเวอร์นี้เท่านั้น"""
+    try:
+        html = (ROOT / "app" / "index.html").read_text(encoding="utf-8")
+        m = re.search(r'<script type="importmap">(.*?)</script>', html, re.S)
+        digest = base64.b64encode(hashlib.sha256(m.group(1).encode("utf-8")).digest()).decode() if m else ""
+    except OSError:
+        digest = ""
+    script = "'self'" + (f" 'sha256-{digest}'" if digest else "")
+    connect = "'self'" + (" http://127.0.0.1:4800" if os.environ.get("HOPE_DEV") else "")  # 4800 = ตัวรับคลิปตอนอัด preview
+    return "; ".join([
+        "default-src 'self'", f"script-src {script}", "style-src 'self' 'unsafe-inline'",
+        "img-src 'self' data: blob:", "media-src 'self' blob:", "frame-src 'self' blob:",
+        f"connect-src {connect}", "worker-src 'self'", "object-src 'none'", "base-uri 'none'",
+        "form-action 'none'", "frame-ancestors 'none'",
+    ])
 
 
-def broken_links() -> tuple[int, list[str]]:
-    checked, bad = 0, []
-    anchor_cache: dict[Path, set[str]] = {}
-    for md in sorted(ROOT.rglob("*.md")):
-        if SKIP_DIRS & set(md.relative_to(ROOT).parts):
-            continue
-        in_fence = False
-        for number, line in enumerate(md.read_text(encoding="utf-8").splitlines(), 1):
-            if line.lstrip().startswith("```"):
-                in_fence = not in_fence
-                continue
-            if in_fence:
-                continue
-            for target in _MD_LINK.findall(line) + _HTML_LINK.findall(line):
-                if re.match(r"^(https?:|mailto:)", target):
-                    continue
-                checked += 1
-                where = f"{md.relative_to(ROOT).as_posix()}:{number} -> {target}"
-                raw_path, _, fragment = target.partition("#")
-                dest = md if not raw_path else (md.parent / unquote(raw_path))
-                if not dest.exists():
-                    bad.append(where)
-                    continue
-                if fragment and dest.suffix == ".md":
-                    if dest not in anchor_cache:
-                        anchor_cache[dest] = anchors_of(dest)
-                    if unquote(fragment).lower() not in anchor_cache[dest]:
-                        bad.append(where + "  (ไม่มีหัวข้อนี้)")
-    return checked, bad
+APP_CSP = app_csp()
 
 
-def cmd_check_links(_args) -> int:
-    checked, bad = broken_links()
-    for item in bad:
-        print(f"ลิงก์เสีย  {item}")
-    print(f"ตรวจ {checked} ลิงก์ เสีย {len(bad)}")
-    return 1 if bad else 0
+def host_ok(value: str | None) -> bool:
+    """กัน DNS rebinding: รับเฉพาะ Host ที่เป็น localhost"""
+    if not value:
+        return False
+    host = value.rsplit(":", 1)[0] if not value.startswith("[") else value.split("]")[0] + "]"
+    return host.lower() in LOCAL_HOSTS
 
 
-def catalog_problems() -> list[str]:
-    problems = []
-    seen = set()
-    for m in load_catalog():
-        for key in ("id", "path", "summary", "run", "needs", "verified", "unverified"):
-            if key not in m:
-                problems.append(f"{m.get('id', '?')}: ขาดฟิลด์ {key}")
-        if m.get("id") in seen:
-            problems.append(f"id ซ้ำ: {m.get('id')}")
-        seen.add(m.get("id"))
-        if not (ROOT / m.get("path", "?")).exists():
-            problems.append(f"{m.get('id')}: ไม่พบ path {m.get('path')}")
-    return problems
+def origin_ok(origin: str | None) -> bool:
+    """คำขอที่เปลี่ยนข้อมูลต้องมาจากหน้าเว็บบน localhost (หรือไม่มี Origin เช่น curl)"""
+    if not origin:
+        return True
+    if "://" not in origin:
+        return False
+    return host_ok(origin.split("://", 1)[1])
 
 
-def cmd_check(_args) -> int:
-    code = 0
-    print("== catalog ==")
-    problems = catalog_problems() + [f"stack: {p}" for p in stackmap.problems(stackmap.load(ROOT).data, ROOT) + stackmap.lesson_problems(stackmap.load(ROOT))]
-    for p in problems:
-        print(f"  ปัญหา: {p}")
-    print(f"  {'ผ่าน' if not problems else 'ไม่ผ่าน'}")
-    code |= bool(problems)
-    print("\n== ลิงก์ ==")
-    code |= cmd_check_links(None)
-    print("\n== unit test ==")
-    code |= run_suite("unit")
-    print("\nสรุป:", "ผ่านทั้งหมด" if not code else "มีข้อที่ไม่ผ่าน")
-    return 1 if code else 0
+class Handler(SimpleHTTPRequestHandler):
+    store: Store
+    server_version = "HopeWorld/" + VERSION
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=str(ROOT), **kw)
+
+    def log_message(self, fmt, *args):  # เงียบไว้ ยกเว้นข้อผิดพลาดฝั่งเซิร์ฟเวอร์
+        if len(args) > 1 and str(args[1]).startswith("5"):
+            sys.stderr.write("  " + fmt % args + "\n")
+
+    # ---- helpers
+    def _json(self, code: int, data) -> None:
+        raw = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("content-type", "application/json; charset=utf-8")
+        self.send_header("cache-control", "no-store")
+        self.send_header("content-length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _length(self, limit: int) -> int:
+        try:
+            n = int(self.headers.get("content-length") or 0)
+        except ValueError:
+            raise ValueError("content-length ไม่ถูกต้อง") from None
+        if n < 0 or n > limit:
+            raise ValueError("ข้อมูลใหญ่เกินไป")
+        return n
+
+    def _body(self):
+        n = self._length(MAX_BODY)
+        return json.loads(self.rfile.read(n).decode("utf-8") or "null")
+
+    def _send_book(self, name: str) -> None:
+        p = self.store.book_path(name)
+        if not p or not p.is_file():
+            return self._json(404, {"error": "ไม่พบไฟล์"})
+        raw = p.read_bytes()
+        ext = name.rsplit(".", 1)[1]
+        self.send_response(200)
+        self.send_header("content-type", BOOK_TYPES[ext][0])
+        self.send_header("content-length", str(len(raw)))
+        self.send_header("content-disposition", f'inline; filename="{name}"')
+        self.send_header("cache-control", "private, no-store")
+        if ext != "pdf":  # ไฟล์ข้อความ/ภาพ ห้ามรันอะไรเลย (pdf ต้องให้ตัวอ่าน pdf ของเบราว์เซอร์ทำงาน)
+            self.send_header("content-security-policy", "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox")
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def _refuse(self, msg: str) -> None:
+        # อ่านทิ้ง body เล็กๆ ก่อนตอบ ไม่งั้น Windows ตัดการเชื่อมต่อ (RST) จน client ไม่เห็นคำตอบ 403
+        # body ใหญ่ไม่อ่าน แค่ปิดการเชื่อมต่อหลังตอบ
+        try:
+            n = int(self.headers.get("content-length") or 0)
+        except ValueError:
+            n = -1
+        if 0 < n <= 65536:
+            self.rfile.read(n)
+        elif n != 0:
+            self.close_connection = True
+        self._json(403, {"error": msg})
+
+    def _guard(self, write: bool) -> bool:
+        if not host_ok(self.headers.get("host")):
+            self._refuse("host not allowed")
+            return False
+        if write and not origin_ok(self.headers.get("origin")):
+            self._refuse("origin not allowed")
+            return False
+        return True
+
+    def end_headers(self):
+        self.send_header("x-content-type-options", "nosniff")
+        self.send_header("referrer-policy", "no-referrer")
+        self.send_header("x-frame-options", "SAMEORIGIN")
+        if self.path.split("?", 1)[0] in ("/app/", "/app/index.html"):
+            self.send_header("content-security-policy", APP_CSP)
+        # ไฟล์แอปต้องตรวจกับเซิร์ฟเวอร์ทุกครั้ง ไม่งั้นอัปเดตแล้วเบราว์เซอร์ยังใช้โค้ดเก่า (vendor เปลี่ยนน้อย แคชได้)
+        if self.path.startswith(("/app/", "/library/")) and not self.path.startswith("/app/vendor/"):
+            self.send_header("cache-control", "no-cache")
+        super().end_headers()
+
+    def guess_type(self, path):
+        if str(path).endswith((".js", ".mjs")):
+            return "text/javascript; charset=utf-8"
+        if str(path).endswith(".md"):
+            return "text/markdown; charset=utf-8"
+        return super().guess_type(path)
+
+    # ---- routes
+    def do_GET(self):
+        if not self._guard(write=False):
+            return
+        path = self.path.split("?", 1)[0]
+        if path == "/":
+            self.send_response(302)
+            self.send_header("location", "/app/")
+            self.end_headers()
+            return
+        if path == "/api/info":
+            return self._json(200, {
+                "app": "hope-world", "version": VERSION, "mode": "folder",
+                "home": str(self.store.home), "exists": self.store.exists(),
+            })
+        if path == "/api/world":
+            try:
+                return self._json(200, {"world": self.store.load_world()})
+            except ValueError:
+                return self._json(500, {"error": "world.json อ่านไม่ได้ (มีสำรองที่ world.prev.json)"})
+        if path == "/api/keys":  # บอกแค่ว่าตั้งแล้วหรือยัง ไม่ส่งค่า key
+            return self._json(200, {p: p in self.store.load_keys() for p in PROVIDERS})
+        if path.startswith("/api/books/"):
+            return self._send_book(path[len("/api/books/"):])
+        if path.startswith("/api/"):
+            return self._json(404, {"error": "not found"})
+        clean = posixpath.normpath(urllib.parse.unquote(path))
+        if ".." in path or "\\" in clean or not (clean.startswith(("/app/", "/library/")) or clean in ("/app", "/CHANGELOG.md")):
+            return self._json(404, {"error": "not found"})
+        return super().do_GET()
+
+    def do_HEAD(self):
+        if self._guard(write=False):
+            super().do_HEAD()
+
+    def do_PUT(self):
+        if not self._guard(write=True):
+            return
+        path = self.path.split("?", 1)[0]
+        try:
+            body = self._body()
+            if path == "/api/world":
+                self.store.save_world(body)
+                return self._json(200, {"ok": True})
+            if path == "/api/keys":
+                self.store.set_key(str(body.get("provider")), str(body.get("key") or ""))
+                return self._json(200, {"ok": True})
+        except (ValueError, AttributeError) as e:
+            return self._json(400, {"error": str(e)})
+        return self._json(404, {"error": "not found"})
+
+    def do_DELETE(self):
+        if not self._guard(write=True):
+            return
+        path = self.path.split("?", 1)[0]
+        if path == "/api/world":  # ลบทุกอย่างของผู้ใช้ในโฟลเดอร์นี้
+            return self._json(200, {"ok": True, "removed": self.store.erase()})
+        if path == "/api/world/prev":
+            self.store.forget_prev()
+            return self._json(200, {"ok": True})
+        if path.startswith("/api/books/"):
+            try:
+                return self._json(200, {"ok": self.store.remove_book(path[len("/api/books/"):])})
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+        return self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if not self._guard(write=True):
+            return
+        path, _, query = self.path.partition("?")
+        if path == "/api/books":  # นำเข้าไฟล์ลงชั้น: body = ไบต์ของไฟล์, ?ext=pdf
+            try:
+                n = self._length(MAX_BOOK)
+                ext = urllib.parse.parse_qs(query).get("ext", [""])[0]
+                return self._json(200, self.store.add_book(ext, self.rfile.read(n)))
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+        if path != "/api/chat":
+            return self._json(404, {"error": "not found"})
+        try:
+            body = self._body()
+            provider = str(body.get("provider"))
+            key = self.store.load_keys().get(provider)
+            if not key:
+                return self._json(400, {"error": f"ยังไม่ได้ใส่ API key ของ {provider}"})
+            text = call_provider(
+                provider, key, str(body.get("model") or ""),
+                str(body.get("system") or ""), list(body.get("messages") or []),
+            )
+            return self._json(200, {"text": text})
+        except RuntimeError as e:
+            return self._json(502, {"error": str(e)})
+        except (ValueError, AttributeError, TypeError) as e:
+            return self._json(400, {"error": str(e)})
 
 
-# ---------- คำสั่งสำหรับผู้ใช้ทั่วไป ----------
-
-def cmd_status(_args) -> int:
-    return commands.status(commands.Context())
-
-
-def cmd_menu(_args) -> int:
-    return menu.run_menu(commands.Context())
-
-
-def cmd_setup(args) -> int:
-    return commands.setup(commands.Context(), profile=args.profile, engine_name=args.engine,
-                          ollama_model=args.ollama_model, yes=args.yes, no_install=args.no_install,
-                          dry_run=args.dry_run)
-
-
-def cmd_demo(_args) -> int:
-    return commands.demo(commands.Context())
-
-
-def cmd_docs(args) -> int:
-    return commands.docs(commands.Context(), folder=args.folder, sample=args.sample)
-
-
-def cmd_ask(args) -> int:
-    question = " ".join(args.question).strip() or None
-    return commands.ask(commands.Context(), question=question, top_k=args.top_k)
-
-
-def cmd_agent(args) -> int:
-    return commands.agent(commands.Context(), task=" ".join(args.task).strip() or None, tools=args.tools)
-
-
-def cmd_new_tool(args) -> int:
-    return commands.new_tool(commands.Context(), args.name)
-
-
-def cmd_config(args) -> int:
-    ctx = commands.Context()
-    action = args.config_command
-    if action == "get":
-        return commands.config_get(ctx, args.key)
-    if action == "set":
-        return commands.config_set(ctx, args.key, args.value)
-    if action == "unset":
-        return commands.config_unset(ctx, args.key)
-    return commands.config_list(ctx, show_all=args.all)
-
-
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="hope.py", description="ใช้และตรวจ dpsxhope (ไม่ใส่คำสั่ง = เปิดเมนู)")
-    sub = parser.add_subparsers(dest="command")
-
-    sub.add_parser("menu", help="เปิดเมนูภาษาไทย").set_defaults(func=cmd_menu)
-    sub.add_parser("status", help="ตรวจเครื่องและบอกขั้นต่อไป").set_defaults(func=cmd_status)
-
-    p = sub.add_parser("setup", help="ตั้งค่าครั้งแรก")
-    p.add_argument("--profile", choices=list(runner.PROFILES), help="สิ่งที่จะใช้ (ไม่ระบุ = ถาม)")
-    p.add_argument("--engine", choices=["ollama", "claude", "gemini"], help="AI ที่ใช้ตอบ (ไม่ระบุ = ถาม)")
-    p.add_argument("--ollama-model", help="ชื่อโมเดลใน Ollama")
-    p.add_argument("-y", "--yes", action="store_true", help="ไม่ถาม ใช้ค่าที่แนะนำ")
-    p.add_argument("--no-install", action="store_true", help="ข้ามการติดตั้งไลบรารี ตั้งค่าอย่างเดียว")
-    p.add_argument("--dry-run", action="store_true", help="แสดงสิ่งที่จะทำ แต่ไม่เปลี่ยนอะไร")
-    p.set_defaults(func=cmd_setup)
-
-    sub.add_parser("demo", help="ลองดูใน 1-2 นาทีด้วยเอกสารตัวอย่าง").set_defaults(func=cmd_demo)
-
-    p = sub.add_parser("docs", help="ใส่เอกสาร (สร้างดัชนีใหม่)")
-    p.add_argument("folder", nargs="?", help="โฟลเดอร์เอกสาร (ไม่ระบุ = my-docs)")
-    p.add_argument("--sample", choices=["th", "en"], help="ลองกับเอกสารตัวอย่าง")
-    p.set_defaults(func=cmd_docs)
-
-    p = sub.add_parser("ask", help="ถามจากเอกสาร (ไม่ใส่คำถาม = คุยต่อเนื่อง)")
-    p.add_argument("question", nargs="*", help="คำถาม")
-    p.add_argument("--top-k", type=int, help="จำนวนช่วงเอกสารที่ส่งให้ AI อ่าน")
-    p.set_defaults(func=cmd_ask)
-
-    p = sub.add_parser("agent", help="ให้ agent ทำงาน")
-    p.add_argument("task", nargs="*", help="งานที่ให้ทำ")
-    p.add_argument("--tools", help="ชื่อ tool คั่นด้วย comma (ไม่ระบุ = ใช้ทุกตัว)")
-    p.set_defaults(func=cmd_agent)
-
-    p = sub.add_parser("new-tool", help="สร้างเครื่องมือใหม่ให้ agent")
-    p.add_argument("name", help="ชื่อ tool เช่น check_stock")
-    p.set_defaults(func=cmd_new_tool)
-
-    p = sub.add_parser("config", help="ดูหรือแก้ค่าตั้งต้น")
-    p.add_argument("--all", action="store_true", help="แสดงค่าขั้นสูงด้วย")
-    p.set_defaults(func=cmd_config, config_command=None)
-    csub = p.add_subparsers(dest="config_command")
-    g = csub.add_parser("get", help="ดูค่าเดียว")
-    g.add_argument("key")
-    s = csub.add_parser("set", help="ตั้งค่า (ไม่ใส่ค่า = ถามทีหลัง เหมาะกับ API key เพราะไม่ค้างในประวัติคำสั่ง)")
-    s.add_argument("key")
-    s.add_argument("value", nargs="?")
-    u = csub.add_parser("unset", help="ลบค่าออกจาก .env")
-    u.add_argument("key")
-
-    p = sub.add_parser("list", help="รายการต้นแบบ")
-    p.add_argument("-v", "--verbose", action="store_true")
-    p.set_defaults(func=cmd_list)
-    p = sub.add_parser("test", help="รันชุดทดสอบ")
-    p.add_argument("suite", nargs="?", default="unit", choices=list(SUITES))
-    p.set_defaults(func=cmd_test)
-    sub.add_parser("check-links", help="ตรวจลิงก์ในเอกสาร").set_defaults(func=cmd_check_links)
-    sub.add_parser("check", help="ด่านตรวจก่อน push").set_defaults(func=cmd_check)
-    sub.add_parser("audit", help="ตรวจช่องโหว่ที่รู้แล้วในไลบรารี").set_defaults(func=lambda _a: audit.report(ROOT))
-    p = sub.add_parser("stack", help="ดู stack ของเครื่องนี้ และสิ่งที่ทำได้แล้ว")
-    p.add_argument("view", nargs="?", default="machine", choices=["machine", "map", "tools", "path", "learn", "show", "docs"],
-                   help="machine (ค่าเริ่มต้น) เครื่องนี้ | map สาย×ระดับ | tools รายการ | path สาย | learn สาย (บทเรียนเป็นขั้น) | show ชื่อ | docs สร้างเอกสาร")
-    p.add_argument("name", nargs="?", help="ชื่อสาย (path) หรือชื่อเครื่องมือ (show)")
-    p.add_argument("--group", help="กรองตามกลุ่ม (tools)")
-    p.add_argument("--track", help="กรองตามสาย (tools)")
-    p.add_argument("--level", type=int, choices=[1, 2, 3, 4], help="กรองตามระดับ (tools, path)")
-    p.add_argument("--json", action="store_true", help="แสดงผลเป็น JSON (machine)")
-    p.set_defaults(func=cmd_stack)
-    sub.add_parser("auto", help="งานอัตโนมัติ: list, check, run, loop (ดู: auto --help)", add_help=False)
-    sub.add_parser("robot", help="เครื่องมือหุ่นยนต์ robokit: plan, gate, tune, stop (ดู: robot --help)",
-                   add_help=False)
-    return parser
-
-
-def cmd_stack(args) -> int:
-    if args.view == "machine":
-        return stack.report(ROOT, as_json=args.json)
-    if args.view == "docs":
-        return stackmap.write_docs(ROOT)
-    s = stackmap.load(ROOT)
-    for kind, value, known in (("กลุ่ม", args.group, s.groups), ("สาย", args.track, s.tracks),
-                               ("สาย", args.name if args.view in ("path", "learn") else None, s.tracks)):
-        if value is not None and value not in known:
-            print(f"ไม่มี{kind} {value} เลือกได้: {', '.join(known)}")
-            return 2
-    if args.view == "map":
-        return stackmap.show_map(s, print)
-    if args.view == "learn" and args.name:
-        return stackmap.show_learn(s, print, args.name, args.level)
-    have = stack.collect(ROOT)["tools"]
-    if args.view == "tools":
-        return stackmap.show_tools(s, print, args.group, args.track, args.level, have)
-    if not args.name:
-        print("ระบุชื่อสาย: " + ", ".join(s.tracks) if args.view in ("path", "learn") else "ระบุชื่อเครื่องมือ เช่น: python hope.py stack show ollama")
-        return 2
-    if args.view == "path":
-        return stackmap.show_path(s, print, args.name, args.level, have)
-    return stackmap.show_tool(s, print, args.name, have)
-
-
-def cmd_auto(argv: list) -> int:
-    """ส่งต่อให้ agent-kit/automate.py โดยไม่เปลี่ยนโฟลเดอร์ปัจจุบัน เพื่อให้ที่อยู่ไฟล์ที่ผู้ใช้พิมพ์ยังถูกต้อง"""
-    python = runner.venv_python(ROOT) or sys.executable
-    return runner.run([python, ROOT / "agent-kit" / "automate.py", *argv], cwd=Path.cwd())
-
-
-def cmd_robot(argv: list) -> int:
-    """ส่งต่อให้ robokit ทั้งชุด (fields/robotics/robokit) ใช้ไลบรารีมาตรฐานอย่างเดียว"""
-    sys.path.insert(0, str(ROOT / "fields" / "robotics"))
-    from robokit.cli import main as robokit_main
-    return robokit_main(argv)
+def make_server(home: Path, port: int) -> ThreadingHTTPServer:
+    handler = type("BoundHandler", (Handler,), {"store": Store(home)})
+    return ThreadingHTTPServer(("127.0.0.1", port), handler)
 
 
 def main(argv=None) -> int:
-    _utf8()
-    argv = sys.argv[1:] if argv is None else list(argv)
-    if argv[:1] == ["robot"]:                     # ตัวเลือกทั้งหมดเป็นของ robokit ไม่ให้ argparse ของ hope.py แย่ง
-        return cmd_robot(argv[1:])
-    if argv[:1] == ["auto"]:
-        return cmd_auto(argv[1:])
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    if not args.command:
-        if sys.stdin.isatty() and sys.stdout.isatty():
-            return cmd_menu(args)
-        parser.print_help()
+    ap = argparse.ArgumentParser(description="Hope World")
+    ap.add_argument("command", nargs="?", default="open", choices=["open", "info"])
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT)
+    ap.add_argument("--home", type=Path, default=None, help="โฟลเดอร์ข้อมูล (ค่าเริ่มต้น ~/HopeWorld)")
+    ap.add_argument("--no-open", action="store_true", help="ไม่ต้องเปิดเบราว์เซอร์")
+    args = ap.parse_args(argv)
+    home = (args.home or default_home()).expanduser().resolve()
+
+    if args.command == "info":
+        state = "มีแล้ว" if (home / "world.json").is_file() else "ยังไม่มี (จะสร้างตอนสร้างผู้ใช้ครั้งแรก)"
+        print(f"Hope World {VERSION}\nโฟลเดอร์ข้อมูล: {home}\nworld.json: {state}")
         return 0
-    return args.func(args)
+
+    try:
+        srv = make_server(home, args.port)
+    except OSError:
+        print(f"พอร์ต {args.port} ถูกใช้อยู่ · ถ้าเปิด Hope World ไว้แล้ว เข้า http://127.0.0.1:{args.port}/app/ ได้เลย")
+        print(f"หรือเปิดพอร์ตอื่น: python hope.py --port {args.port + 1}")
+        return 1
+    url = f"http://127.0.0.1:{args.port}/app/"
+    print(f"✦ Hope World {VERSION}\n  เปิดที่   {url}\n  ข้อมูลที่ {home}\n  ปิด: Ctrl+C")
+    if not args.no_open:
+        threading.Timer(0.6, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nปิด Hope World แล้ว")
+    finally:
+        srv.server_close()
+    return 0
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except (OSError, ValueError):
+            pass
     sys.exit(main())

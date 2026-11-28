@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Hope World</title>
+<meta name="description" content="Hope World — โลกแห่งความหวัง · a world of hope: your own 3D room with an assistant and everyday tools">
+<meta name="theme-color" content="#1d1b33">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hope World">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-512.png">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene" aria-label="ห้องของคุณใน Hope World"></canvas>
+
+<!-- หน้าโหลด -->
+<div id="splash" class="splash">
+  <div class="splash-orb"></div>
+  <p class="splash-title">Hope World</p>
+  <p class="splash-sub" id="splash-msg" data-i18n="กำลังจุดแสงแห่งความหวัง…">กำลังจุดแสงแห่งความหวัง…</p>
+</div>
+
+<!-- แถบบน -->
+<header id="topbar" class="topbar" hidden>
+  <div class="brand"><span class="brand-orb"></span><span id="room-name" data-i18n="ห้องของฉัน">ห้องของฉัน</span></div>
+  <div class="top-right">
+    <span id="clock" class="pill"></span>
+    <button class="icon-btn" data-open="data" data-i18n-title="ข้อมูลของฉัน" title="ข้อมูลของฉัน" aria-label="ข้อมูลของฉัน">🗂</button>
+    <button class="icon-btn lang-btn" id="lang-btn" title="Language · ภาษา" aria-label="Language · ภาษา">EN</button>
+    <button class="icon-btn" data-open="settings" data-i18n-title="ตั้งค่า" title="ตั้งค่า" aria-label="ตั้งค่า">⚙</button>
+  </div>
+</header>
+
+<!-- ด็อกล่าง -->
+<nav id="dock" class="dock" hidden aria-label="เมนูหลัก">
+  <button data-open="tools"><span>🧰</span><b data-i18n="เครื่องมือ">เครื่องมือ</b></button>
+  <button data-open="chat"><span id="dock-assist">✦</span><b data-i18n="ผู้ช่วย">ผู้ช่วย</b></button>
+  <button data-open="library"><span>📚</span><b data-i18n="ห้องสมุด">ห้องสมุด</b></button>
+  <button data-open="style"><span>🎨</span><b data-i18n="แต่งห้อง">แต่งห้อง</b></button>
+  <button data-open="modules"><span>🧩</span><b data-i18n="โมดูล">โมดูล</b></button>
+</nav>
+
+<!-- แผงด้านข้าง (เนื้อหาเปลี่ยนตามเมนู) -->
+<section id="panel" class="panel" hidden role="dialog" aria-modal="false">
+  <header class="panel-head">
+    <h2 id="panel-title"></h2>
+    <button class="icon-btn" id="panel-close" data-i18n-title="ปิด" aria-label="ปิด">✕</button>
+  </header>
+  <div id="panel-body" class="panel-body"></div>
+</section>
+
+<!-- หน้าสร้างผู้ใช้ครั้งแรก -->
+<section id="onboard" class="onboard" hidden>
+  <div class="ob-card">
+    <div id="ob-step" class="ob-step"></div>
+    <div class="ob-actions">
+      <button id="ob-back" class="btn ghost" data-i18n="ย้อนกลับ">ย้อนกลับ</button>
+      <button id="ob-next" class="btn">ต่อไป</button>
+    </div>
+  </div>
+</section>
+
+<div id="toast" class="toast" hidden></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

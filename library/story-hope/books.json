@@ -1,0 +1,20 @@
+{
+  "shelf": "LibraryStoryHope",
+  "about": "จุดกำเนิดของ Hope World · dpsxhope รุ่นแรก (2026-06-02 ถึง 2026-11-27) เคยเป็นชุดต้นแบบ AI ที่ใช้ประโยชน์น้อยที่สุดในบรรดาโปรเจกต์ทั้งหมด ถึงจะดูไร้ค่า แต่ทุกชิ้นถูกสร้างด้วยความหวัง จึงไม่ถูกทิ้ง แค่ถูกเก็บไว้บนชั้นนี้ แล้วเริ่มใหม่เป็นโลกแห่งความหวัง",
+  "about_en": "Where Hope World began. The first dpsxhope (2026-06-02 to 2026-11-27) was a set of AI starter kits, the least used of all our projects. It may look worthless, but every piece was made with hope, so nothing was thrown away. It was kept on this shelf, and the project began again as a world of hope.",
+  "books": [
+    { "id": "story", "title": "เรื่องเล่าของ Hope", "title_en": "The story of Hope", "color": "#ffd98a", "path": "STORY.md", "path_en": "STORY.en.md", "note": "ทำไมชั้นนี้ถึงมีอยู่", "note_en": "Why this shelf exists" },
+    { "id": "readme", "title": "dpsxhope รุ่นแรก", "title_en": "The first dpsxhope", "color": "#ff8fb1", "path": "README.md", "path_en": "README.en.md", "note": "หน้าแรกของ repo เดิม", "note_en": "The old repo's front page" },
+    { "id": "rag", "title": "RAG ภาษาไทย", "title_en": "Thai RAG", "color": "#b8a6ff", "path": "rag-pipeline/README.md", "note": "ถามตอบจากเอกสาร · ค้นไทยได้ 28/30", "note_en": "Q&A over documents · 28/30 on Thai search" },
+    { "id": "agent", "title": "Agent Kit", "color": "#7fe0c4", "path": "agent-kit/README.md", "note": "agent ที่ขออนุมัติก่อนทำ + งานอัตโนมัติ", "note_en": "Agents that ask before acting, plus automation" },
+    { "id": "eval", "title": "LLM Eval", "color": "#8fd3ff", "path": "llm-eval/README.md", "note": "วัดคุณภาพคำตอบ", "note_en": "Measuring answer quality" },
+    { "id": "api", "title": "AI API", "color": "#ffb38a", "path": "ai-api/README.md", "note": "API มีรหัสผ่านและจำกัดการเรียก (Node.js)", "note_en": "An API with keys and rate limits (Node.js)" },
+    { "id": "local", "title": "Local Models", "color": "#c2543f", "path": "local-models/README.md", "note": "รันโมเดลในเครื่อง", "note_en": "Running models on your own machine" },
+    { "id": "robotics", "title": "จากหัวใจสู่กลไก", "title_en": "From heart to machine", "color": "#2f6f6a", "path": "fields/robotics/README.md", "note": "แผนที่สาขาหุ่นยนต์ + robokit", "note_en": "A map of robotics + robokit" },
+    { "id": "stack", "title": "แผนที่ Stack", "title_en": "Stack map", "color": "#f4f1ff", "path": "stack/README.md", "note": "49 เครื่องมือ 8 สาย 4 ระดับ", "note_en": "49 tools · 8 tracks · 4 levels" },
+    { "id": "languages", "title": "ภาษาโปรแกรม", "title_en": "Programming languages", "color": "#9b8cff", "path": "languages/README.md", "note": "" },
+    { "id": "domains", "title": "สาขาประยุกต์", "title_en": "Applied fields", "color": "#f29bb8", "path": "domains/README.md", "note": "" },
+    { "id": "roadmap", "title": "แผนที่ไม่ได้ไปต่อ", "title_en": "The road not taken", "color": "#5d6b8f", "path": "ROADMAP.md", "note": "Thinker OS · 8 สาขา · v1.0 ที่ยังไม่มาถึง", "note_en": "Thinker OS · 8 fields · a v1.0 that never came" },
+    { "id": "changelog", "title": "บันทึกการเปลี่ยนแปลง", "title_en": "Changelog", "color": "#ffd98a", "path": "../../CHANGELOG.md", "note": "ทุกรุ่นตั้งแต่วันแรก", "note_en": "Every release since day one" }
+  ]
+}
